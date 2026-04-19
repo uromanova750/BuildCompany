@@ -1,0 +1,70 @@
+rules_version = '2';
+
+// Колекції: users, services, portfolio, orders (див. src/firebase/schema.js)
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return isSignedIn() && userDoc().data.role == 'admin';
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+
+      // Реєстрація: лише власник документа, роль лише "client"; uid у даних = id документа
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && request.resource.data.role == 'client'
+        && request.resource.data.email is string
+        && request.resource.data.displayName is string;
+
+      // Зміна ролі лише адміном; клієнт не змінює role
+      allow update: if isAdmin()
+        || (isOwner(userId) && request.resource.data.role == resource.data.role);
+
+      allow delete: if isAdmin();
+    }
+
+    match /services/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /portfolio/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /orders/{docId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if request.resource.data.name is string
+        && request.resource.data.phone is string
+        && request.resource.data.message is string
+        && request.resource.data.status == 'new'
+        && (
+          (request.auth == null
+            && (!request.resource.data.keys().hasAll(['userId']) || request.resource.data.userId == null))
+          || (isSignedIn()
+            && request.resource.data.keys().hasAll(['userId'])
+            && request.resource.data.userId == request.auth.uid)
+        );
+
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+  }
+}
